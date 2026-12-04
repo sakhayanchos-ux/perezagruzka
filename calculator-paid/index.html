@@ -21,14 +21,14 @@ var installPrompt=null;window.addEventListener('beforeinstallprompt',function(e)
  function tell(v){status.textContent=v}
  function lock(){screen.hidden=false;app.hidden=true}
  function unlock(catalog){if(!Array.isArray(catalog)||!catalog.length)throw Error('Catalog unavailable');if(!started){startCalculator(catalog);started=true}screen.hidden=true;app.hidden=false;retry.hidden=true;code.value=''}
- async function request(action){if(busy)return;busy=true;button.disabled=true;retry.hidden=true;tell(action==='activate'?'Проверяем код…':'Проверяем доступ…');try{
+ async function request(action){if(busy)return;busy=true;button.disabled=true;retry.hidden=true;var timer,controller;var timedOut=false;tell(action==='activate'?'Проверяем код…':'Проверяем доступ…');try{
  token=ensureToken();var payload={action:action,token:token};if(action==='activate')payload.code=code.value.trim();
- var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(payload)});var result=await response.json();
+ controller=new AbortController();var resultPack=await Promise.race([ (async function(){var response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},cache:'no-store',body:JSON.stringify(payload),signal:controller.signal});return {response:response,result:await response.json()}})(),new Promise(function(_,reject){timer=setTimeout(function(){timedOut=true;controller.abort();reject(new Error('timeout'))},12000)})]);var response=resultPack.response,result=resultPack.result;
  if(response.ok&&result.ok){unlock(result.catalog);tell('');return}
  if(response.status===403||response.status===409){lock();tell(action==='activate'?'Код неверный, уже использован или заблокирован. Напиши разработчику, если меняла телефон.':'Введи код активации.');return}
  throw Error('Server unavailable')
- }catch(e){if(!started)lock();tell('Не удалось проверить доступ. Проверь интернет и попробуй снова.');retry.hidden=false}
- finally{busy=false;button.disabled=false}}
+ }catch(e){if(!started)lock();tell(timedOut?'Сервер долго отвечает. Нажми «Проверить доступ ещё раз». Если код уже принят, приложение откроется без повторной активации.':'Не удалось проверить доступ. Проверь интернет и нажми «Проверить доступ ещё раз».');retry.hidden=false}
+ finally{clearTimeout(timer);busy=false;button.disabled=false}}
  form.addEventListener('submit',function(e){e.preventDefault();request('activate')});
  retry.onclick=function(){request('check')};
  if(readToken())request('check');else tell('');
